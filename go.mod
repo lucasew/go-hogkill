@@ -3,7 +3,7 @@ module github.com/lucasew/go-hogkill
 go 1.26.5
 
 require (
-	github.com/charmbracelet/bubbles v1.0.0
+	github.com/charmbracelet/bubbles v1.0.1
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/shirou/gopsutil/v4 v4.26.11
