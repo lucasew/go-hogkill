@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/lucasew/go-hogkill/internal/kill"
 	"github.com/lucasew/go-hogkill/internal/proc"
 	"github.com/lucasew/go-hogkill/internal/render"
@@ -106,7 +106,7 @@ func Run(opts Options) error {
 	ti := textinput.New()
 	ti.Prompt = "/"
 	ti.CharLimit = 128
-	ti.Width = 40
+	ti.SetWidth(40)
 	ti.SetValue(opts.Filter)
 
 	var total uint64
@@ -128,7 +128,7 @@ func Run(opts Options) error {
 		totalMem: total,
 	}
 
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	p := tea.NewProgram(m)
 	_, err := p.Run()
 	return err
 }
@@ -182,52 +182,55 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return m.handleMouse(msg)
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
 	return m, nil
 }
 
 func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	mouse := msg.Mouse()
 	if m.mode != modeList {
 		// click dismisses help; ignore elsewhere
-		if m.mode == modeHelp && msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
-			m.mode = modeList
+		if m.mode == modeHelp {
+			if _, ok := msg.(tea.MouseClickMsg); ok && mouse.Button == tea.MouseLeft {
+				m.mode = modeList
+			}
 		}
 		return m, nil
 	}
 
-	switch msg.Button {
-	case tea.MouseButtonWheelUp:
-		if msg.Action == tea.MouseActionPress {
+	switch msg.(type) {
+	case tea.MouseWheelMsg:
+		switch mouse.Button {
+		case tea.MouseWheelUp:
 			m.move(-3)
-		}
-		return m, nil
-	case tea.MouseButtonWheelDown:
-		if msg.Action == tea.MouseActionPress {
+		case tea.MouseWheelDown:
 			m.move(3)
 		}
 		return m, nil
-	}
-
-	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+	case tea.MouseClickMsg:
+		if mouse.Button != tea.MouseLeft {
+			return m, nil
+		}
+	default:
 		return m, nil
 	}
 
 	// Layout: 0 header, 1 rule, 2 columns, 3.. body
 	const colRow = 2
 	const bodyStart = 3
-	if msg.Y == colRow {
-		if key, ok := m.colLayout().hit(msg.X); ok {
+	if mouse.Y == colRow {
+		if key, ok := m.colLayout().hit(mouse.X); ok {
 			m.reorder(key)
 			m.flash("sort " + string(key))
 		}
 		return m, nil
 	}
-	if msg.Y >= bodyStart {
+	if mouse.Y >= bodyStart {
 		body := m.viewportHeight()
 		offset := m.scrollOffset(body)
-		row := offset + (msg.Y - bodyStart)
+		row := offset + (mouse.Y - bodyStart)
 		if row >= 0 && row < len(m.rows) {
 			m.cursor = row
 			m.offset = offset
@@ -243,7 +246,7 @@ func (m model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.mode == modeFilter {
 		switch msg.String() {
 		case "enter":
@@ -307,7 +310,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.toggleExpand(true)
 	case "h", "left":
 		m.toggleExpand(false)
-	case " ":
+	case "space":
 		m.toggleSelect()
 	case "a":
 		for _, r := range m.rows {
@@ -342,8 +345,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.mode = modeFilter
 		m.filterIn.SetValue(m.filter)
-		m.filterIn.Focus()
-		return m, textinput.Blink
+		return m, m.filterIn.Focus()
 	case "r":
 		m.reorder(m.sort)
 		m.busy = true
@@ -702,11 +704,14 @@ func (c colLayout) hit(x int) (proc.SortKey, bool) {
 	return "", false
 }
 
-func (m model) View() string {
-	if m.width == 0 {
-		return ""
-	}
+func (m model) View() tea.View {
 	var b strings.Builder
+	if m.width == 0 {
+		v := tea.NewView("")
+		v.AltScreen = true
+		v.MouseMode = tea.MouseModeCellMotion
+		return v
+	}
 	b.WriteString(m.header())
 	b.WriteString("\n")
 	b.WriteString(lipgloss.NewStyle().Faint(true).Render(strings.Repeat("─", m.width)))
@@ -746,7 +751,10 @@ func (m model) View() string {
 	b.WriteString(lipgloss.NewStyle().Faint(true).Render(strings.Repeat("─", m.width)))
 	b.WriteString("\n")
 	b.WriteString(m.status())
-	return b.String()
+	v := tea.NewView(b.String())
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
 }
 
 func (m model) header() string {
